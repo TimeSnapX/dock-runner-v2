@@ -1,0 +1,1 @@
+if('serviceWorker' in navigator) {window.addEventListener('load', () => {navigator.serviceWorker.register('/dock-runner-v2/sw.js', { scope: '/dock-runner-v2/' })})}
