@@ -2,6 +2,7 @@
 import { STORES, type Storage, type StoreName } from './storage'
 import { blobToDataUrl } from './photos'
 import type { StoredPhoto } from '../domain/types'
+import { migratePlaces } from './placeMigration'
 
 interface BackupPhoto extends Omit<StoredPhoto, 'blob'> {
   dataUrl: string
@@ -52,6 +53,7 @@ export function parseBackup(text: string): BackupFile {
 
 /** Merge a backup into the device (records with the same id are overwritten by the backup). */
 export async function importBackup(storage: Storage, backup: BackupFile): Promise<number> {
+  const before = await storage.getSettings()
   let count = 0
   for (const store of STORES) {
     const rows = backup.data[store]
@@ -68,5 +70,12 @@ export async function importBackup(storage: Storage, backup: BackupFile): Promis
       count += rows.length
     }
   }
+  const after = await storage.getSettings()
+  // Restoring an older backup must not undo the current device's migration record,
+  // which would bring back imported places the user has since deleted.
+  if (before?.placesVersion && (after?.placesVersion ?? 0) < before.placesVersion) {
+    await storage.saveSettings({ ...(after ?? before), placesVersion: before.placesVersion })
+  }
+  await migratePlaces(storage)
   return count
 }

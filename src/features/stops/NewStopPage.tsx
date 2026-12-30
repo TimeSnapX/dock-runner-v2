@@ -22,13 +22,24 @@ import { storage } from '../../services/storage'
 import { Badge, Field, PageHeader } from '../../ui/components'
 import { MiniMap } from '../../ui/MiniMap'
 import { AddressEditor } from './AddressEditor'
+import { PlacePicker } from '../mudmaps/PlacePicker'
+import { PlaceBadges } from '../mudmaps/PlaceFilters'
+import { nearestPlace } from '../../domain/places'
+import { formatDistance } from '../../domain/geo'
 
 export function NewStopPage() {
-  const { settings, refresh, geocoder } = useApp()
+  const { settings, refresh, geocoder, mudMaps, runSheets } = useApp()
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const linkRun = params.get('run')
   const linkStop = params.get('stop')
+  const initialPlace =
+    params.get('place') ??
+    runSheets.find((r) => r.id === linkRun)?.stops.find((s) => s.id === linkStop)?.mudMapId ??
+    null
+  // 'auto' matches the nearest place; null means the driver chose no place.
+  const [placeChoice, setPlaceChoice] = useState<string | null>(() => initialPlace ?? 'auto')
+  const [picking, setPicking] = useState(false)
 
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
@@ -78,6 +89,9 @@ export function NewStopPage() {
   const resolved: ResolvedLocation = resolveStopLocation({ exif, device, now: capturedAt, manual })
   const hasInput = !!file || !!device || !!manual
   const outside = resolved.ok && !isInServiceArea({ lat: resolved.lat, lng: resolved.lng }, settings.serviceArea)
+  const autoMatch = resolved.ok ? nearestPlace(mudMaps, { lat: resolved.lat, lng: resolved.lng }) : null
+  const chosenPlace =
+    placeChoice === 'auto' ? (autoMatch?.place ?? null) : (mudMaps.find((m) => m.id === placeChoice) ?? null)
 
   async function save() {
     if (!resolved.ok) return
@@ -92,11 +106,16 @@ export function NewStopPage() {
         photoId = photo.id
       }
       const stop = buildPhotoStop({ resolved, area: settings.serviceArea, now, photoId, label, notes })
+      stop.mudMapId = chosenPlace?.id ?? null
+      stop.placeMatch = chosenPlace ? (placeChoice === 'auto' ? 'auto' : 'manual') : placeChoice === null ? 'manual' : null
       stop.address = address.text.trim() ? address : stop.address
       if (!stop.address.text && settings.autoGeocode) {
         // Address pinning: look the spot up automatically (cached, rate limited, skipped when offline).
         const found = await geocoder.reverse(stop.lat, stop.lng)
         if (found.ok) stop.address = { text: found.address, source: found.source, resolvedAt: now }
+      }
+      if (!stop.address.text && chosenPlace?.address) {
+        stop.address = { text: chosenPlace.address, source: 'manual', resolvedAt: now }
       }
       if (linkRun && linkStop) {
         const sheet = await storage.getRunSheet(linkRun)
@@ -184,6 +203,47 @@ export function NewStopPage() {
         <input type="text" inputMode="decimal" value={manualText} onChange={(e) => setManualText(e.target.value)} placeholder="-27.422364, 153.091497" />
       </Field>
       {manualInvalid && <p className="notice notice--warn">Could not read those coordinates.</p>}
+
+      <div className="card place-section" data-testid="stop-place">
+        <div className="card__title">Place</div>
+        {chosenPlace ? (
+          <>
+            <div><b>{chosenPlace.name}</b></div>
+            {chosenPlace.address && <div className="small muted">{chosenPlace.address}</div>}
+            <div className="badges">
+              <Badge tone={placeChoice === 'auto' ? 'good' : 'info'}>
+                {placeChoice === 'auto' && autoMatch ? 'Auto-matched · ' + formatDistance(autoMatch.distance) + ' away' : 'Chosen place'}
+              </Badge>
+              <PlaceBadges place={chosenPlace} />
+            </div>
+            {(chosenPlace.dock || chosenPlace.hazards) && (
+              <div className="small">
+                {chosenPlace.dock && <div>Dock: {chosenPlace.dock}</div>}
+                {chosenPlace.hazards && <div>Hazards: {chosenPlace.hazards}</div>}
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="small muted">
+            {placeChoice === null ? 'No place linked.' : resolved.ok ? 'No saved place within 150 m.' : 'The nearest place is matched automatically, or choose one now.'}
+          </div>
+        )}
+        <div className="row row--wrap">
+          <button type="button" className="btn edit-btn" onClick={() => setPicking(true)}>
+            {chosenPlace ? 'Change place' : 'Choose from places'}
+          </button>
+          {chosenPlace && <button type="button" className="btn" onClick={() => setPlaceChoice(null)}>No place</button>}
+          {placeChoice !== 'auto' && (
+            <button type="button" className="btn" onClick={() => setPlaceChoice('auto')}>Match nearest</button>
+          )}
+        </div>
+      </div>
+      {picking && (
+        <PlacePicker
+          onPick={(p) => { setPlaceChoice(p.id); setPicking(false) }}
+          onClose={() => setPicking(false)}
+        />
+      )}
 
       {resolved.ok && <AddressEditor lat={resolved.lat} lng={resolved.lng} value={address} onChange={setAddress} />}
 

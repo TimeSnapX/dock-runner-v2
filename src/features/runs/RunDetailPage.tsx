@@ -22,7 +22,11 @@ import type { PhotoStop, RunSheet, RunStop, StopStatus } from '../../domain/type
 import { blobToDataUrl } from '../../services/photos'
 import { openPrintable, shareOrDownload } from '../../services/share'
 import { storage } from '../../services/storage'
+import { updateRun } from '../../services/runEdits'
 import { Badge, ConfirmButton, Empty, Field, PageHeader, Sheet } from '../../ui/components'
+import { PlacePicker } from '../mudmaps/PlacePicker'
+import { RunPalletTotals, RunWeighbridge, StopPallets } from './RunLoad'
+import type { MudMap } from '../../domain/types'
 
 function LinkedPhoto({ stop }: { stop: PhotoStop }) {
   const url = usePhotoUrl(stop.photoId)
@@ -54,6 +58,7 @@ export function RunDetailPage() {
   const [stopAddress, setStopAddress] = useState('')
   const [mudMapId, setMudMapId] = useState('')
   const [linkFor, setLinkFor] = useState<RunStop | null>(null)
+  const [picker, setPicker] = useState<{ runStopId: string | null } | null>(null)
   const [editing, setEditing] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
 
@@ -70,8 +75,16 @@ export function RunDetailPage() {
   const current: RunSheet = sheet
 
   async function save(next: RunSheet) {
-    await storage.saveRunSheet(next)
-    await refresh()
+    // Ordinary stop and run edits must not replace saved pallet or weighbridge records.
+    await updateRun(storage, next.id, (latest) => ({
+      ...next,
+      ...(latest.weighings ? { weighings: latest.weighings } : {}),
+      stops: next.stops.map((st) => {
+        const pallets = latest.stops.find((x) => x.id === st.id)?.pallets;
+        return pallets ? { ...st, pallets } : st;
+      }),
+    }));
+    await refresh();
   }
 
   async function addStop() {
@@ -91,6 +104,25 @@ export function RunDetailPage() {
     setMudMapId('')
     setMsg(null)
     setAdding(false)
+  }
+
+  async function pickPlace(place: MudMap) {
+    if (!picker) return
+    if (picker.runStopId === null) {
+      setMudMapId(place.id)
+    } else {
+      const fresh = await storage.getRunSheet(current.id)
+      if (fresh) {
+        await save(updateRunStop(fresh, picker.runStopId, {
+          mudMapId: place.id,
+          name: place.name,
+          address: place.address,
+          lat: place.lat,
+          lng: place.lng,
+        }, new Date().toISOString()))
+      }
+    }
+    setPicker(null)
   }
 
   async function removeStop(stop: RunStop) {
@@ -128,7 +160,8 @@ export function RunDetailPage() {
   const base = `${safeFileName(current.runName)}-${current.date}`
 
   async function exportCsv() {
-    const csv = runSheetCsv(current, stopsById)
+    const latest = (await storage.getRunSheet(current.id)) ?? current
+    const csv = runSheetCsv(latest, stopsById)
     const r = await shareOrDownload(new Blob([csv], { type: 'text/csv;charset=utf-8' }), `${base}.csv`, 'Run sheet CSV')
     setMsg(r === 'failed' ? 'Could not export the CSV.' : null)
   }
@@ -147,7 +180,15 @@ export function RunDetailPage() {
         photos.set(pid, { stop: p, dataUrl })
       }
     }
-    return runSheetHtml(current, photos, { generatedAt: new Date().toISOString() })
+    const latest = (await storage.getRunSheet(current.id)) ?? current
+    const docketPhotos = new Map<string, string>()
+    for (const w of latest.weighings ?? []) {
+      if (!w.docketPhotoId) continue
+      const stored = await storage.getPhoto(w.docketPhotoId)
+      const data = stored ? await blobToDataUrl(stored.blob).catch(() => null) : null
+      if (data) docketPhotos.set(w.docketPhotoId, data)
+    }
+    return runSheetHtml(latest, photos, { generatedAt: new Date().toISOString(), docketPhotos })
   }
 
   async function printSheet() {
@@ -223,11 +264,16 @@ export function RunDetailPage() {
                 <div className="card__body">
                   <div className="card__title">{s.name}</div>
                   {s.address && <div className="muted small">{s.address}</div>}
-                  {s.mudMapId && (
-                    <Link to={`/mudmaps/${s.mudMapId}`} className="small">
-                      View mud map
-                    </Link>
-                  )}
+                  <div className="run-place">
+                    {s.mudMapId && mudMaps.some((m) => m.id === s.mudMapId) && (
+                      <Link to={'/mudmaps/' + s.mudMapId} className="btn btn--small">
+                        View mud map
+                      </Link>
+                    )}
+                    <button type="button" className="btn btn--small" onClick={() => setPicker({ runStopId: s.id })}>
+                      {s.mudMapId ? 'Change place' : 'Link place'}
+                    </button>
+                  </div>
                 </div>
                 <div className="run-stop__move">
                   <button type="button" className="icon-btn" aria-label="Move up" disabled={i === 0} onClick={() => void save(moveRunStop(sheet, s.id, -1, new Date().toISOString()))}>
@@ -262,6 +308,7 @@ export function RunDetailPage() {
                   {STATUS_LABEL[s.status]} at {formatDateTime(s.statusAt)}
                 </div>
               )}
+              <StopPallets runId={sheet.id} stop={s} />
               <textarea
                 rows={2}
                 placeholder="Stop notes"
@@ -305,6 +352,9 @@ export function RunDetailPage() {
         </ol>
       )}
 
+      <RunPalletTotals run={sheet} />
+      <RunWeighbridge run={sheet} />
+
       <div className="card">
         <div className="card__title">Export / share</div>
         <div className="row row--wrap">
@@ -334,7 +384,7 @@ export function RunDetailPage() {
       </div>
       <ConfirmButton
         label="Delete run sheet"
-        confirmLabel="Delete this run sheet? Linked photo stops are kept."
+        confirmLabel="Delete this run sheet and its weighbridge records? Linked photo stops are kept."
         onConfirm={() => {
           void storage.deleteRunSheet(sheet.id).then(refresh).then(() => navigate('/runs', { replace: true }))
         }}
@@ -342,26 +392,22 @@ export function RunDetailPage() {
 
       {adding && (
         <Sheet title="Add stop" onClose={() => setAdding(false)}>
+          <button type="button" className="btn btn--primary btn--big" onClick={() => setPicker({ runStopId: null })}>
+            📍 Choose from places
+          </button>
+          {mudMapId && mudMaps.find((m) => m.id === mudMapId) && (
+            <div className="notice" data-testid="chosen-place">
+              <b>{mudMaps.find((m) => m.id === mudMapId)!.name}</b>
+              <div className="small">{mudMaps.find((m) => m.id === mudMapId)!.address}</div>
+              <button type="button" className="btn btn--small" onClick={() => setMudMapId('')}>Clear selection</button>
+            </div>
+          )}
           <Field label="Stop name">
-            <input type="text" value={stopName} onChange={(e) => setStopName(e.target.value)} autoFocus />
+            <input type="text" value={stopName} onChange={(e) => setStopName(e.target.value)} />
           </Field>
           <Field label="Address (optional)">
             <input type="text" value={stopAddress} onChange={(e) => setStopAddress(e.target.value)} />
           </Field>
-          {mudMaps.length > 0 && (
-            <Field label="Or pick a mud map">
-              <select value={mudMapId} onChange={(e) => setMudMapId(e.target.value)}>
-                <option value="">None</option>
-                {[...mudMaps]
-                  .sort((a, b) => a.name.localeCompare(b.name))
-                  .map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-              </select>
-            </Field>
-          )}
           {msg && <p className="notice notice--warn">{msg}</p>}
           <button type="button" className="btn btn--primary btn--big" onClick={() => void addStop()}>
             Add stop
@@ -387,6 +433,13 @@ export function RunDetailPage() {
             </ul>
           )}
         </Sheet>
+      )}
+      {picker && (
+        <PlacePicker
+          title={picker.runStopId ? 'Link this stop to a place' : 'Choose a place'}
+          onPick={(place) => void pickPlace(place)}
+          onClose={() => setPicker(null)}
+        />
       )}
     </div>
   )

@@ -49,6 +49,9 @@ export interface PhotoStop {
   photoId: string | null
   runSheetId: string | null
   runStopId: string | null
+  /** Linked Mud Map place. Optional for records saved before places were added. */
+  mudMapId?: string | null
+  placeMatch?: 'auto' | 'manual' | null
 }
 
 export interface StoredPhoto {
@@ -59,6 +62,9 @@ export interface StoredPhoto {
   height: number | null
   createdAt: string
 }
+
+export const REGIONS = ['Brisbane metro', 'Gold Coast', 'Sunshine Coast', 'Other SEQ'] as const
+export type Region = (typeof REGIONS)[number]
 
 export interface MudMap {
   id: string
@@ -74,11 +80,23 @@ export interface MudMap {
   parking: string
   hazards: string
   notes: string
+  /** The first photo is the cover. */
   photoIds: string[]
   tags: string[]
   sample: boolean
   createdAt: string
   updatedAt: string
+  region?: string
+  brand?: string
+  isDepot?: boolean
+  dockLat?: number | null
+  dockLng?: number | null
+  parkLat?: number | null
+  parkLng?: number | null
+  deliveryWindow?: string
+  constraints?: string
+  /** Stable id of the bundled place this record was imported from. */
+  sourceId?: string
 }
 
 export type StopStatus = 'pending' | 'delivered' | 'partial' | 'failed'
@@ -88,7 +106,20 @@ export interface StatusChange {
   at: string
 }
 
+export type FieldValues = Record<string, string>
+
+export interface Weighing {
+  stage: 'single' | 'loaded' | 'empty'
+  /** Values for WEIGHBRIDGE_FIELDS. */
+  fields: FieldValues
+  /** Snapshot of the axle groups used for this weighing, so later configuration changes don't alter it. */
+  axles: { id: string; label: string; weightKg: string }[]
+  docketPhotoId: string | null
+}
+
 export interface RunStop {
+  /** Values for pallet count fields and PALLET_EXTRA_FIELDS. */
+  pallets?: FieldValues
   id: string
   name: string
   address: string
@@ -105,6 +136,7 @@ export interface RunStop {
 }
 
 export interface RunSheet {
+  weighings?: Weighing[]
   id: string
   runName: string
   /** Local date, YYYY-MM-DD. */
@@ -153,6 +185,10 @@ export interface Settings {
   geocodeEmail: string
   autoGeocode: boolean
   seededMudMaps: boolean
+  /** Configurable axle groups for weighbridge records. */
+  axleGroups?: { id: string; label: string }[]
+  /** Version of the bundled places migration already applied on this device. */
+  placesVersion?: number
 }
 
 export interface GeocodeCacheEntry {

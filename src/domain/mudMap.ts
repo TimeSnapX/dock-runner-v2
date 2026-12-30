@@ -32,7 +32,7 @@ export function validateMudMap(draft: Pick<MudMapDraft, 'name'>): string | null 
 }
 
 function haystack(m: MudMap): string {
-  return [m.name, m.suburb, m.address, m.access, m.entry, m.dock, m.limits, m.parking, m.hazards, m.notes, ...m.tags]
+  return [m.name, m.suburb, m.address, m.region ?? '', m.brand ?? '', m.isDepot ? 'depot' : '', m.deliveryWindow ?? '', m.constraints ?? '', m.access, m.entry, m.dock, m.limits, m.parking, m.hazards, m.notes, ...m.tags]
     .join(' ')
     .toLowerCase()
 }

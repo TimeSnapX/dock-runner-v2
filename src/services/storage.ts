@@ -166,8 +166,11 @@ export class Storage {
 
   async deleteMudMap(m: MudMap): Promise<void> {
     await this.write(['mudMaps', 'photos'], (tx) => {
-      tx.objectStore('mudMaps').delete(m.id)
-      for (const p of m.photoIds) tx.objectStore('photos').delete(p)
+      const r = tx.objectStore('mudMaps').get(m.id) as IDBRequest<MudMap | undefined>
+      r.onsuccess = () => {
+        tx.objectStore('mudMaps').delete(m.id)
+        for (const p of (r.result ?? m).photoIds) tx.objectStore('photos').delete(p)
+      }
     })
   }
 
@@ -178,7 +181,13 @@ export class Storage {
   /** Delete a run sheet and unlink its photo stops. */
   async deleteRunSheet(id: string): Promise<void> {
     const stops = await this.getPhotoStops()
-    await this.write(['runSheets', 'photoStops'], (tx) => {
+    await this.write(['runSheets', 'photoStops', 'photos'], (tx) => {
+      const sheetReq = tx.objectStore('runSheets').get(id) as IDBRequest<RunSheet | undefined>
+      sheetReq.onsuccess = () => {
+        for (const w of sheetReq.result?.weighings ?? []) {
+          if (w.docketPhotoId) tx.objectStore('photos').delete(w.docketPhotoId)
+        }
+      }
       tx.objectStore('runSheets').delete(id)
       for (const s of stops) {
         if (s.runSheetId === id) tx.objectStore('photoStops').put({ ...s, runSheetId: null, runStopId: null })

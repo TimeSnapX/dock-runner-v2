@@ -15,7 +15,7 @@ function StopThumb({ stop }: { stop: PhotoStop }) {
 }
 
 export function StopsPage() {
-  const { photoStops, settings } = useApp()
+  const { photoStops, settings, mudMaps } = useApp()
   const [filter, setFilter] = useState<'all' | 'outside' | 'fallback'>('all')
   const [showMap, setShowMap] = useState(false)
   const stops = useMemo(() => {
@@ -74,7 +74,7 @@ export function StopsPage() {
               <Link to={`/stops/${s.id}`} className="card card--row">
                 <StopThumb stop={s} />
                 <div className="card__body">
-                  <div className="card__title">{s.label || s.address.text || 'Photo stop'}</div>
+                  <div className="card__title">{s.label || mudMaps.find((m) => m.id === s.mudMapId)?.name || s.address.text || 'Photo stop'}</div>
                   {s.label && s.address.text && <div className="muted small">{s.address.text}</div>}
                   <div className="muted small">{formatDateTime(s.capturedAt)}</div>
                   <div className="muted small mono">{formatLatLng(s.lat, s.lng)}</div>

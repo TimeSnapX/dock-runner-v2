@@ -3,11 +3,12 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { useApp, usePhotoUrl } from '../../app/AppContext'
 import { formatLatLng, parseLatLngText } from '../../domain/geo'
 import { createMudMap, emptyMudMapDraft, validateMudMap, type MudMapDraft } from '../../domain/mudMap'
-import type { MudMap } from '../../domain/types'
+import { REGIONS, type MudMap } from '../../domain/types'
 import { getDeviceFix } from '../../services/geolocation'
 import { preparePhoto } from '../../services/photos'
 import { storage } from '../../services/storage'
 import { Field, PageHeader } from '../../ui/components'
+import { PinMap } from '../../ui/PinMap'
 
 function PhotoThumb({ id, onRemove }: { id: string; onRemove: () => void }) {
   const url = usePhotoUrl(id)
@@ -127,12 +128,24 @@ export function MudMapEditPage() {
       <Field label="Suburb">
         <input type="text" value={draft.suburb} onChange={(e) => set('suburb', e.target.value)} />
       </Field>
+      <Field label="Region">
+        <select value={draft.region ?? ''} onChange={(e) => set('region', e.target.value)}>
+          <option value="">No region</option>
+          {REGIONS.map((r) => <option key={r} value={r}>{r}</option>)}
+        </select>
+      </Field>
       <Field label="Address">
         <input type="text" value={draft.address} onChange={(e) => set('address', e.target.value)} />
       </Field>
       <Field label="Pin (latitude, longitude)" hint="Optional. Used for the map and Get there.">
         <input type="text" inputMode="decimal" value={pinText} onChange={(e) => setPinText(e.target.value)} placeholder="-27.422364, 153.091497" />
       </Field>
+      <PinMap
+        value={parseLatLngText(pinText)}
+        onChange={(p) => setPinText(formatLatLng(p.lat, p.lng))}
+        height={240}
+      />
+      <p className="fine muted">Optional: tap the map or drag the pin to set this place's location.</p>
       <div className="row row--wrap">
         <button type="button" className="btn" onClick={() => void pinMyLocation()} disabled={busy}>
           📍 Pin my location

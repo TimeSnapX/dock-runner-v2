@@ -1,4 +1,4 @@
-import { NavLink, Navigate, Route, Routes, Link } from 'react-router-dom'
+import { NavLink, Navigate, Route, Routes, Link, useParams } from 'react-router-dom'
 import { MudMapDetailPage } from '../features/mudmaps/MudMapDetailPage'
 import { MudMapEditPage } from '../features/mudmaps/MudMapEditPage'
 import { MudMapsPage } from '../features/mudmaps/MudMapsPage'
@@ -17,6 +17,11 @@ const TABS = [
   { to: '/runs', label: 'Runs', icon: '📋', end: false },
   { to: '/shift', label: 'Shift', icon: '✅', end: false },
 ]
+
+function RedirectToPlace() {
+  const { id = '' } = useParams()
+  return <Navigate to={'/mudmaps/' + id} replace />
+}
 
 function EndOfShiftBanner() {
   const { endOfShiftPrompt, dismissPrompt } = useApp()
@@ -60,7 +65,7 @@ function Shell() {
           <Route path="/mudmaps" element={<MudMapsPage />} />
           <Route path="/mudmaps/new" element={<MudMapEditPage />} />
           <Route path="/mudmaps/:id" element={<MudMapDetailPage />} />
-          <Route path="/mudmaps/:id/edit" element={<MudMapEditPage />} />
+          <Route path="/mudmaps/:id/edit" element={<RedirectToPlace />} />
           <Route path="/runs" element={<RunsPage />} />
           <Route path="/runs/:id" element={<RunDetailPage />} />
           <Route path="/shift" element={<ShiftPage />} />

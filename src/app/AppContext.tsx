@@ -1,6 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { seedMudMaps } from '../domain/mudMap'
+import { migratePlaces } from '../services/placeMigration'
 import { reflagStop } from '../domain/photoStop'
 import type {
   MudMap,
@@ -76,13 +76,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     let cancelled = false
     ;(async () => {
       try {
-        let s = mergeSettings(await storage.getSettings())
-        if (!s.seededMudMaps) {
-          const existing = await storage.getMudMaps()
-          if (existing.length === 0) await storage.putMany('mudMaps', seedMudMaps(new Date().toISOString()))
-          s = { ...s, seededMudMaps: true }
-          await storage.saveSettings(s)
-        }
+        await migratePlaces(storage)
+        const s = mergeSettings(await storage.getSettings())
         if (cancelled) return
         settingsRef.current = s
         settingsEmail = s.geocodeEmail
@@ -119,6 +114,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const saveSettings = useCallback(
     async (next: Settings) => {
       const areaChanged = JSON.stringify(next.serviceArea) !== JSON.stringify(settingsRef.current.serviceArea)
+      const savedVersion = Math.max(settingsRef.current.placesVersion ?? 0, next.placesVersion ?? 0)
+      if (savedVersion) next = { ...next, placesVersion: savedVersion }
       await storage.saveSettings(next)
       settingsRef.current = next
       settingsEmail = next.geocodeEmail

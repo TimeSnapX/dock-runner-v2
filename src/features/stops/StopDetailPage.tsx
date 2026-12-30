@@ -11,10 +11,12 @@ import { storage } from '../../services/storage'
 import { Badge, ConfirmButton, Empty, Field, PageHeader } from '../../ui/components'
 import { MiniMap } from '../../ui/MiniMap'
 import { AddressEditor } from './AddressEditor'
+import { PlacePicker } from '../mudmaps/PlacePicker'
+import { nearestPlace } from '../../domain/places'
 
 export function StopDetailPage() {
   const { id = '' } = useParams()
-  const { settings, runSheets, refresh } = useApp()
+  const { settings, runSheets, refresh, mudMaps } = useApp()
   const navigate = useNavigate()
   const [stop, setStop] = useState<PhotoStop | null | undefined>(undefined)
   const [label, setLabel] = useState('')
@@ -23,6 +25,7 @@ export function StopDetailPage() {
   const [coords, setCoords] = useState('')
   const [msg, setMsg] = useState<string | null>(null)
   const [linkTarget, setLinkTarget] = useState('')
+  const [picking, setPicking] = useState(false)
   const url = usePhotoUrl(stop?.photoId)
 
   useEffect(() => {
@@ -62,6 +65,10 @@ export function StopDetailPage() {
     }
     if (parsed.lat !== stop.lat || parsed.lng !== stop.lng) {
       next = reflagStop({ ...next, lat: parsed.lat, lng: parsed.lng, locationSource: 'manual', accuracy: null, fallbackReason: null }, settings.serviceArea)
+      if (next.placeMatch === 'auto' || (!next.mudMapId && next.placeMatch !== 'manual')) {
+        const match = nearestPlace(mudMaps, parsed)
+        next = { ...next, mudMapId: match?.place.id ?? null, placeMatch: match ? 'auto' : null }
+      }
     }
     await persist(next)
     setMsg('Saved.')
@@ -90,6 +97,7 @@ export function StopDetailPage() {
     await persist({ ...stop, runSheetId: null, runStopId: null })
   }
 
+  const linkedPlace = stop.mudMapId ? mudMaps.find((m) => m.id === stop.mudMapId) : undefined
   const linkedSheet = stop.runSheetId ? runSheets.find((r) => r.id === stop.runSheetId) : undefined
   const linkedStop = linkedSheet?.stops.find((s) => s.id === stop.runStopId)
   const sheets = sortSheetsNewestFirst(runSheets)
@@ -119,6 +127,47 @@ export function StopDetailPage() {
           Open in Google Maps
         </a>
       </div>
+
+      <div className="card place-section" data-testid="stop-place">
+        <div className="card__title">Place</div>
+        {linkedPlace ? (
+          <>
+            <Link to={'/mudmaps/' + linkedPlace.id}><b>{linkedPlace.name}</b></Link>
+            <div className="small muted">{linkedPlace.address}</div>
+            <div className="badges">
+              <Badge tone={stop.placeMatch === 'auto' ? 'good' : 'info'}>
+                {stop.placeMatch === 'auto' ? 'Auto-matched to nearest place' : 'Chosen place'}
+              </Badge>
+            </div>
+          </>
+        ) : (
+          <div className="small muted">{stop.mudMapId ? 'The linked place was deleted.' : 'Not linked to a place.'}</div>
+        )}
+        <div className="row row--wrap">
+          <button type="button" className="btn edit-btn" onClick={() => setPicking(true)}>
+            {linkedPlace ? 'Change place' : 'Choose from places'}
+          </button>
+          <button type="button" className="btn" onClick={() => {
+            const match = nearestPlace(mudMaps, { lat: stop.lat, lng: stop.lng })
+            if (match) void persist({ ...stop, mudMapId: match.place.id, placeMatch: 'auto' })
+            else setMsg('No saved place within 150 m of this stop.')
+          }}>Match nearest</button>
+          {stop.mudMapId && (
+            <button type="button" className="btn" onClick={() => void persist({ ...stop, mudMapId: null, placeMatch: 'manual' })}>
+              Unlink place
+            </button>
+          )}
+        </div>
+      </div>
+      {picking && (
+        <PlacePicker
+          onPick={(p) => {
+            setPicking(false)
+            void persist({ ...stop, mudMapId: p.id, placeMatch: 'manual' })
+          }}
+          onClose={() => setPicking(false)}
+        />
+      )}
 
       <AddressEditor lat={stop.lat} lng={stop.lng} value={address} onChange={setAddress} />
       <Field label="Label">
